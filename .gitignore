@@ -29,6 +29,10 @@ Thumbs.db
 .env
 .env.*
 *.local
+bridge/satusehat_config.json
+paket_lis_bridge_pc/satusehat_config.json
+*.pem
+*.key
 
 # Database & Local Storage
 *.sqlite

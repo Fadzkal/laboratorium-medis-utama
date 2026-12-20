@@ -1183,18 +1183,32 @@ def cetak_barcode_thermal(payload):
 # ===========================================================================
 # 5. LOCAL REST API SERVER (PORT 7119)
 # ===========================================================================
+# Whitelist origin resmi untuk Local REST API (mencegah CSRF / penyalahgunaan CORS)
+ALLOWED_ORIGINS = {
+    "https://utamalabsystem.cloud",
+    "https://www.utamalabsystem.cloud",
+    "http://localhost:5100",
+    "http://127.0.0.1:5100",
+}
+
+
 class LocalApiHandler(BaseHTTPRequestHandler):
+    def _apply_cors_headers(self):
+        origin = (self.headers.get("Origin") or "").rstrip("/")
+        if origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Credentials", "true")
+            self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+
     def _send_json(self, data: dict, status_code: int = 200):
         try:
             payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_response(status_code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
-            # CORS penuh & Private Network Access (PNA) agar web VPS publik bisa mengakses bridge lokal
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Credentials", "true")
-            self.send_header("Access-Control-Allow-Methods", "*")
-            self.send_header("Access-Control-Allow-Headers", "*")
-            self.send_header("Access-Control-Allow-Private-Network", "true")
+            self._apply_cors_headers()
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
@@ -1204,13 +1218,15 @@ class LocalApiHandler(BaseHTTPRequestHandler):
             logger.error(f"Error kirim JSON response: {eSend}")
 
     def do_OPTIONS(self):
-        # Tangani preflight OPTIONS request untuk semua path dengan respon HTTP 200 OK & PNA
+        # Tangani preflight OPTIONS request sesuai whitelist origin & PNA
+        origin = (self.headers.get("Origin") or "").rstrip("/")
+        if origin and origin not in ALLOWED_ORIGINS:
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Credentials", "true")
-        self.send_header("Access-Control-Allow-Methods", "*")
-        self.send_header("Access-Control-Allow-Headers", "*")
-        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self._apply_cors_headers()
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -1298,7 +1314,13 @@ class LocalApiHandler(BaseHTTPRequestHandler):
 
         # 5. Ambil riwayat sampel dari database Supabase
         if path == "/api/riwayat":
-            limit = int(params.get("limit", ["100"])[0])
+            try:
+                limit = int(params.get("limit", ["100"])[0])
+                if limit < 1 or limit > 500:
+                    raise ValueError("limit out of range")
+            except (ValueError, TypeError):
+                self._send_json({"sukses": False, "pesan": "Parameter 'limit' harus berupa angka 1-500"}, 400)
+                return
             try:
                 adapter = get_adapter()
                 if hasattr(adapter, 'ambil_riwayat_sampel'):
@@ -1328,7 +1350,8 @@ class LocalApiHandler(BaseHTTPRequestHandler):
                     "configured": bool(c_id and has_secret)
                 })
             except Exception as e:
-                self._send_json({"sukses": False, "pesan": str(e)}, 500)
+                logger.error(f"Error pada /api/satusehat/config (GET): {e}")
+                self._send_json({"sukses": False, "pesan": "Terjadi kesalahan internal saat memuat konfigurasi SATUSEHAT"}, 500)
             return
 
         # 7. Endpoint SATUSEHAT: Cari Pasien by NIK
@@ -1342,7 +1365,8 @@ class LocalApiHandler(BaseHTTPRequestHandler):
                 res = satusehat_bridge.cari_pasien_nik(nik)
                 self._send_json({"sukses": True, "data": res})
             except Exception as e:
-                self._send_json({"sukses": False, "pesan": str(e)}, 500)
+                logger.error(f"Error pada /api/satusehat/pasien: {e}")
+                self._send_json({"sukses": False, "pesan": "Terjadi kesalahan internal saat mencari data pasien SATUSEHAT"}, 500)
             return
 
         # 8. Endpoint SATUSEHAT: Cari Nakes by NIK
@@ -1356,7 +1380,8 @@ class LocalApiHandler(BaseHTTPRequestHandler):
                 res = satusehat_bridge.cari_nakes_nik(nik)
                 self._send_json({"sukses": True, "data": res})
             except Exception as e:
-                self._send_json({"sukses": False, "pesan": str(e)}, 500)
+                logger.error(f"Error pada /api/satusehat/nakes: {e}")
+                self._send_json({"sukses": False, "pesan": "Terjadi kesalahan internal saat mencari data nakes SATUSEHAT"}, 500)
             return
 
         self._send_json({"sukses": False, "pesan": "Endpoint tidak ditemukan"}, 404)
@@ -1475,7 +1500,8 @@ class LocalApiHandler(BaseHTTPRequestHandler):
                     "database": db_res
                 })
             except Exception as e:
-                self._send_json({"sukses": False, "pesan": str(e)}, 500)
+                logger.error(f"Error pada /api/simulasi: {e}")
+                self._send_json({"sukses": False, "pesan": "Terjadi kesalahan internal saat memproses simulasi"}, 500)
             return
 
         # Endpoint cetak langsung stiker barcode thermal (Blueprint ECO 80 / 80Label)
@@ -1501,7 +1527,7 @@ class LocalApiHandler(BaseHTTPRequestHandler):
                     }, 500)
             except Exception as e:
                 logger.error(f"Error pada /api/cetak-barcode: {e}")
-                self._send_json({"status": "error", "pesan": str(e)}, 500)
+                self._send_json({"status": "error", "pesan": "Terjadi kesalahan internal saat mencetak label"}, 500)
             return
 
         # Endpoint hapus riwayat sampel (soft-delete)
@@ -1531,7 +1557,8 @@ class LocalApiHandler(BaseHTTPRequestHandler):
                 else:
                     self._send_json({"sukses": True, "pesan": "Riwayat berhasil dihapus dari buffer"})
             except Exception as e:
-                self._send_json({"sukses": False, "pesan": str(e)}, 500)
+                logger.error(f"Error pada /api/hapus-riwayat: {e}")
+                self._send_json({"sukses": False, "pesan": "Terjadi kesalahan internal saat menghapus riwayat"}, 500)
             return
 
         # Endpoint SATUSEHAT: Simpan Konfigurasi Kredensial
@@ -1548,7 +1575,8 @@ class LocalApiHandler(BaseHTTPRequestHandler):
                     "pesan": "Konfigurasi SATUSEHAT berhasil disimpan" if ok else "Gagal menyimpan konfigurasi"
                 })
             except Exception as e:
-                self._send_json({"sukses": False, "pesan": str(e)}, 500)
+                logger.error(f"Error pada /api/satusehat/config (POST): {e}")
+                self._send_json({"sukses": False, "pesan": "Terjadi kesalahan internal saat menyimpan konfigurasi SATUSEHAT"}, 500)
             return
 
         # Endpoint SATUSEHAT: Tes Koneksi Sandbox (OAuth Token & Org ID)
@@ -1558,7 +1586,8 @@ class LocalApiHandler(BaseHTTPRequestHandler):
                 res = satusehat_bridge.uji_koneksi()
                 self._send_json(res)
             except Exception as e:
-                self._send_json({"sukses": False, "pesan": str(e)}, 500)
+                logger.error(f"Error pada /api/satusehat/tes-koneksi: {e}")
+                self._send_json({"sukses": False, "pesan": "Terjadi kesalahan internal saat menguji koneksi SATUSEHAT"}, 500)
             return
 
         # Endpoint SATUSEHAT: Buat / Kirim Encounter
@@ -1588,7 +1617,8 @@ class LocalApiHandler(BaseHTTPRequestHandler):
                 )
                 self._send_json(res)
             except Exception as e:
-                self._send_json({"sukses": False, "pesan": str(e)}, 500)
+                logger.error(f"Error pada /api/satusehat/encounter: {e}")
+                self._send_json({"sukses": False, "pesan": "Terjadi kesalahan internal saat mengirim Encounter SATUSEHAT"}, 500)
             return
 
         # Endpoint SATUSEHAT: Kirim Diagnosis / Condition (ICD-10)
@@ -1655,7 +1685,7 @@ class LocalApiHandler(BaseHTTPRequestHandler):
                 self._send_json(res, 200 if res.get("sukses") else 400)
             except Exception as e:
                 logger.error(f"Error pada /api/satusehat/kirim-lab: {e}")
-                self._send_json({"sukses": False, "pesan": str(e)}, 500)
+                self._send_json({"sukses": False, "pesan": "Terjadi kesalahan internal saat mengirim hasil lab ke SATUSEHAT"}, 500)
             return
 
         self._send_json({"sukses": False, "pesan": "Endpoint tidak ditemukan"}, 404)

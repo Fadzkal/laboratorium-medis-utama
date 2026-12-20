@@ -4,7 +4,8 @@ After=network.target
 
 [Service]
 Type=simple
-User=root
+User=www-data
+Group=www-data
 WorkingDirectory=/var/www/rme-lab-utama
 ExecStart=/usr/bin/python3 /var/www/rme-lab-utama/run.py --no-browser
 Restart=always

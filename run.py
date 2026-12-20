@@ -31,6 +31,13 @@ if BASE_DIR not in sys.path:
 PORT_WEB = 5100
 HOST_WEB = "0.0.0.0"
 
+ALLOWED_ORIGINS = {
+    "https://utamalabsystem.cloud",
+    "https://www.utamalabsystem.cloud",
+    "http://localhost:5100",
+    "http://127.0.0.1:5100",
+}
+
 
 def cek_port_terpakai(port: int, host: str = "127.0.0.1") -> bool:
     """Memeriksa apakah port sudah dipakai proses lain"""
@@ -46,10 +53,17 @@ class RMEHTTPRequestHandler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=BASE_DIR, **kwargs)
 
     def end_headers(self):
-        # Header CORS untuk integrasi LIS lokal
-        self.send_header("Access-Control-Allow-Origin", "*")
+        # Header CORS sesuai whitelist origin resmi
+        origin = (self.headers.get("Origin") or "").rstrip("/")
+        if origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        # Header keamanan dasar
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         # Hindari cache agresif pada pengembangan lokal
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         self.send_header("Pragma", "no-cache")

@@ -52,25 +52,29 @@ INSERT INTO public.lis_status_bridge (id, status, ip_pc_lab)
 VALUES ('BRIDGE_PC_LAB', 'OFFLINE', '192.168.8.124')
 ON CONFLICT (id) DO NOTHING;
 
--- 3. RLS Policy (opsional, bisa disesuaikan)
+-- 3. RLS Policy (dibatasi untuk role authenticated; service_role otomatis bypass RLS)
 ALTER TABLE public.lis_riwayat_sampel ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.lis_status_bridge ENABLE ROW LEVEL SECURITY;
 
--- Izinkan akses penuh dari anon (bridge menggunakan anon key)
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies WHERE tablename = 'lis_riwayat_sampel' AND policyname = 'lis_riwayat_anon_all'
-  ) THEN
-    CREATE POLICY lis_riwayat_anon_all ON public.lis_riwayat_sampel FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-END $$;
+DROP POLICY IF EXISTS lis_riwayat_anon_all ON public.lis_riwayat_sampel;
+DROP POLICY IF EXISTS lis_riwayat_authenticated_all ON public.lis_riwayat_sampel;
+CREATE POLICY lis_riwayat_authenticated_all
+  ON public.lis_riwayat_sampel
+  FOR ALL
+  TO authenticated
+  USING (auth.uid() IS NOT NULL)
+  WITH CHECK (auth.uid() IS NOT NULL);
 
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies WHERE tablename = 'lis_status_bridge' AND policyname = 'lis_bridge_anon_all'
-  ) THEN
-    CREATE POLICY lis_bridge_anon_all ON public.lis_status_bridge FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-END $$;
+DROP POLICY IF EXISTS lis_bridge_anon_all ON public.lis_status_bridge;
+DROP POLICY IF EXISTS lis_bridge_authenticated_all ON public.lis_status_bridge;
+CREATE POLICY lis_bridge_authenticated_all
+  ON public.lis_status_bridge
+  FOR ALL
+  TO authenticated
+  USING (auth.uid() IS NOT NULL)
+  WITH CHECK (auth.uid() IS NOT NULL);
+
+REVOKE ALL ON TABLE public.lis_riwayat_sampel FROM anon;
+REVOKE ALL ON TABLE public.lis_status_bridge FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.lis_riwayat_sampel TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.lis_status_bridge TO authenticated;

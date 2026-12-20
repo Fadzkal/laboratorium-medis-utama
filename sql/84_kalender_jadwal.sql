@@ -40,38 +40,64 @@ CREATE TRIGGER trg_kalender_jadwal_updated_at
 -- ==============================================================================
 ALTER TABLE public.kalender_jadwal ENABLE ROW LEVEL SECURITY;
 
--- 1. Policy SELECT (Semua pengguna authenticated & anon dapat melihat jadwal)
+-- 1. Policy SELECT (Hanya pengguna authenticated yang dapat melihat jadwal)
 DROP POLICY IF EXISTS "Semua role dapat melihat kalender_jadwal" ON public.kalender_jadwal;
-CREATE POLICY "Semua role dapat melihat kalender_jadwal"
+DROP POLICY IF EXISTS "Authenticated dapat melihat kalender_jadwal" ON public.kalender_jadwal;
+CREATE POLICY "Authenticated dapat melihat kalender_jadwal"
   ON public.kalender_jadwal
   FOR SELECT
-  TO authenticated, anon
-  USING (true);
+  TO authenticated
+  USING (auth.uid() IS NOT NULL);
 
--- 2. Policy INSERT (Authenticated & anon diizinkan menambah jadwal dari aplikasi)
+-- 2. Policy INSERT (Hanya staf/pengguna authenticated yang dapat menambah jadwal)
 DROP POLICY IF EXISTS "Semua role dapat menambah kalender_jadwal" ON public.kalender_jadwal;
-CREATE POLICY "Semua role dapat menambah kalender_jadwal"
+DROP POLICY IF EXISTS "Authenticated dapat menambah kalender_jadwal" ON public.kalender_jadwal;
+CREATE POLICY "Authenticated dapat menambah kalender_jadwal"
   ON public.kalender_jadwal
   FOR INSERT
-  TO authenticated, anon
-  WITH CHECK (true);
+  TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.pegawai
+      WHERE id = auth.uid() AND aktif = true
+    )
+  );
 
--- 3. Policy UPDATE (Authenticated & anon diizinkan memperbarui jadwal)
+-- 3. Policy UPDATE (Hanya staf/pengguna authenticated yang dapat memperbarui jadwal)
 DROP POLICY IF EXISTS "Semua role dapat mengubah kalender_jadwal" ON public.kalender_jadwal;
-CREATE POLICY "Semua role dapat mengubah kalender_jadwal"
+DROP POLICY IF EXISTS "Authenticated dapat mengubah kalender_jadwal" ON public.kalender_jadwal;
+CREATE POLICY "Authenticated dapat mengubah kalender_jadwal"
   ON public.kalender_jadwal
   FOR UPDATE
-  TO authenticated, anon
-  USING (true)
-  WITH CHECK (true);
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.pegawai
+      WHERE id = auth.uid() AND aktif = true
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.pegawai
+      WHERE id = auth.uid() AND aktif = true
+    )
+  );
 
--- 4. Policy DELETE (Authenticated & anon diizinkan menghapus jadwal)
+-- 4. Policy DELETE (Hanya staf master/admin/koordinator aktif yang dapat menghapus jadwal)
 DROP POLICY IF EXISTS "Semua role dapat menghapus kalender_jadwal" ON public.kalender_jadwal;
-CREATE POLICY "Semua role dapat menghapus kalender_jadwal"
+DROP POLICY IF EXISTS "Authenticated dapat menghapus kalender_jadwal" ON public.kalender_jadwal;
+CREATE POLICY "Authenticated dapat menghapus kalender_jadwal"
   ON public.kalender_jadwal
   FOR DELETE
-  TO authenticated, anon
-  USING (true);
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.pegawai
+      WHERE id = auth.uid() AND aktif = true AND peran IN ('master', 'admin', 'koordinator', 'developer')
+    )
+  );
 
--- Berikan izin akses penuh ke tabel untuk authenticated, anon, dan service_role
-GRANT ALL ON TABLE public.kalender_jadwal TO authenticated, anon, service_role;
+-- Cabut hak anon dan batasi hanya untuk authenticated serta service_role
+REVOKE ALL ON TABLE public.kalender_jadwal FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.kalender_jadwal TO authenticated;
+GRANT ALL ON TABLE public.kalender_jadwal TO service_role;

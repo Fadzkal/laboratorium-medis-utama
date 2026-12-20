@@ -243,5 +243,5 @@ create policy "Semua bisa baca batch" on inventori_batch for select using (true)
 create policy "Master kelola resep" on lab_resep for all using (exists (select 1 from pegawai where id = auth.uid() and peran in ('master', 'admin')));
 create policy "Semua bisa baca resep" on lab_resep for select using (true);
 create policy "Master kelola mutasi" on inventori_mutasi for all using (exists (select 1 from pegawai where id = auth.uid() and peran in ('master', 'admin')));
-create policy "Semua bisa insert mutasi" on inventori_mutasi for insert with check (true);
-create policy "Semua bisa baca mutasi" on inventori_mutasi for select using (true);
+create policy "Semua bisa insert mutasi" on inventori_mutasi for insert to authenticated with check (auth.uid() is not null and exists (select 1 from pegawai where id = auth.uid() and aktif = true));
+create policy "Semua bisa baca mutasi" on inventori_mutasi for select to authenticated using (auth.uid() is not null);
